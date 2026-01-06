@@ -17,11 +17,19 @@ app = Flask(__name__)
 # ===============================
 # Load model & SHAP explainer
 # ===============================
-with open("../model/xgb_reg.pkl", "rb") as f:
+import os
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+MODEL_PATH = os.path.join(BASE_DIR, "model", "xgb_reg.pkl")
+EXPLAINER_PATH = os.path.join(BASE_DIR, "model", "explainer.pkl")
+
+with open(MODEL_PATH, "rb") as f:
     model = pickle.load(f)
 
-with open("../model/explainer.pkl", "rb") as f:
+with open(EXPLAINER_PATH, "rb") as f:
     explainer = pickle.load(f)
+
 
 print("✅ Model & explainer loaded successfully")
 
