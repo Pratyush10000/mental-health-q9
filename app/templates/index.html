@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Mental Health Assessment</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+<div class="container">
+
+    <h1>🧠 Mental Health Assessment</h1>
+    <p class="subtitle">
+        This tool estimates emotional well-being using the questionnaire.
+        <br><strong>Not a medical diagnosis.</strong>
+    </p>
+
+    <!-- ================= FORM ================= -->
+    <form id="phqForm">
+
+        <label for="Age">Age</label>
+        <input type="number" id="Age" min="10" max="100" required>
+
+        <label for="Gender">Gender</label>
+        <select id="Gender">
+            <option value="0">Male</option>
+            <option value="1">Female</option>
+            <option value="2">Other</option>
+        </select>
+
+        <hr>
+
+        <h3>Questions</h3>
+        <div id="questions"></div>
+
+        <hr>
+
+        <label for="SleepQuality">Sleep Quality</label>
+        <select id="SleepQuality">
+            <option value="0">Good</option>
+            <option value="1">Average</option>
+            <option value="2">Poor</option>
+        </select>
+
+        <label for="StudyPressure">Study Pressure</label>
+        <select id="StudyPressure">
+            <option value="0">Low</option>
+            <option value="1">Moderate</option>
+            <option value="2">High</option>
+        </select>
+
+        <label for="FinancialPressure">Financial Pressure</label>
+        <select id="FinancialPressure">
+            <option value="0">Low</option>
+            <option value="1">Moderate</option>
+            <option value="2">High</option>
+        </select>
+
+        <button type="submit">Analyze Mental Health</button>
+    </form>
+
+    <!-- ================= RESULT ================= -->
+    <div id="output" class="result hidden">
+
+        <h2>📊 Assessment Result</h2>
+
+        <p><strong>PHQ Score:</strong> <span id="score"></span></p>
+
+        <p>
+            <strong>Severity:</strong>
+            <span id="severity"></span>
+            <span id="severityIcon"></span>
+        </p>
+
+        <p><strong>Model Confidence:</strong> <span id="confidence"></span>%</p>
+
+        <!-- Confidence Bar -->
+        <div class="bar">
+            <div id="confBar" class="fill"></div>
+        </div>
+
+        <!-- Severity Gauge -->
+        <h4>Severity Gauge</h4>
+        <div class="bar">
+            <div id="severityBar" class="fill"></div>
+        </div>
+
+        <h4>🧠 Risk Summary</h4>
+        <p id="summary"></p>
+
+        <h4>What influenced this result:</h4>
+        <ul id="explanation"></ul>
+
+        <h4>Supportive Suggestions</h4>
+        <ul id="suggestions"></ul>
+
+        <button id="downloadBtn" type="button" disabled>
+            📄 Download Assessment Report
+        </button>
+    </div>
+
+</div>
+
+<script>
+const questions = [
+    "Little interest or pleasure in doing things",
+    "Feeling down, depressed, or hopeless",
+    "Trouble falling or staying asleep, or sleeping too much",
+    "Feeling tired or having little energy",
+    "Poor appetite or overeating",
+    "Feeling bad about yourself—or that you are a failure or have let yourself or your family down",
+    "Trouble concentrating on things, such as reading the newspaper or watching television",
+    "Moving or speaking so slowly that other people could have noticed? Or the opposite—being so fidgety or restless that you have been moving around a lot more than usual",
+    "Thoughts that you would be better off dead or of hurting yourself in some way"
+];
+
+// Render  questions
+document.getElementById("questions").innerHTML = questions.map((q, i) => `
+    <label>${q}</label>
+    <select id="q${i}">
+        <option value="0">Not at all</option>
+        <option value="1">Several days</option>
+        <option value="2">More than half the days</option>
+        <option value="3">Nearly every day</option>
+    </select>
+`).join("");
+
+let lastPayload = null;
+
+document.getElementById("phqForm").onsubmit = async function(e) {
+    e.preventDefault();
+
+    const payload = {
+        "Age": Number(document.getElementById("Age").value),
+        "Gender": Number(document.getElementById("Gender").value),
+        "Sleep Quality": Number(document.getElementById("SleepQuality").value),
+        "Study Pressure": Number(document.getElementById("StudyPressure").value),
+        "Financial Pressure": Number(document.getElementById("FinancialPressure").value)
+    };
+
+    questions.forEach((q, i) => {
+        payload[q] = Number(document.getElementById(`q${i}`).value);
+    });
+
+    lastPayload = payload;
+
+    const res = await fetch("/predict", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload)
+    });
+
+    const out = await res.json();
+
+    document.getElementById("output").classList.remove("hidden");
+    document.getElementById("downloadBtn").disabled = false;
+
+    document.getElementById("score").innerText = out.phq_score;
+    document.getElementById("severity").innerText = out.severity;
+    document.getElementById("confidence").innerText = out.confidence;
+    document.getElementById("summary").innerText = out.summary;
+
+    // Severity icon
+    const iconMap = {
+        "Minimal": "🙂",
+        "Mild": "😐",
+        "Moderate": "😟",
+        "Moderately Severe": "😣",
+        "Severe": "🚨"
+    };
+    document.getElementById("severityIcon").innerText = iconMap[out.severity] || "";
+
+    // Confidence bar
+    const confBar = document.getElementById("confBar");
+    confBar.className = "fill";
+    confBar.style.width = "0%";
+
+    setTimeout(() => {
+        confBar.style.width = out.confidence + "%";
+        if (out.confidence >= 80) confBar.classList.add("conf-high");
+        else if (out.confidence >= 65) confBar.classList.add("conf-medium");
+        else confBar.classList.add("conf-low");
+    }, 100);
+
+    // Severity gauge
+    const severityBar = document.getElementById("severityBar");
+    const percent = Math.min((out.phq_score / 27) * 100, 100);
+    severityBar.className = "fill";
+    severityBar.style.width = "0%";
+
+    setTimeout(() => {
+        severityBar.style.width = percent + "%";
+        severityBar.classList.add(out.severity.toLowerCase().replace(" ", "-"));
+    }, 150);
+
+    // Explanation
+    const explanation = document.getElementById("explanation");
+    explanation.innerHTML = "";
+    out.explanation.forEach(e => explanation.innerHTML += `<li>${e}</li>`);
+
+    // Suggestions
+    const suggestions = document.getElementById("suggestions");
+    suggestions.innerHTML = "";
+    out.suggestions.forEach(s => suggestions.innerHTML += `<li>${s}</li>`);
+};
+
+// Download PDF
+document.getElementById("downloadBtn").onclick = async function () {
+    if (!lastPayload) return;
+
+    const res = await fetch("/download-report", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(lastPayload)
+    });
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "PHQ9_Assessment_Report.pdf";
+    a.click();
+};
+</script>
+
+</body>
+</html>
