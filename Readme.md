@@ -1,31 +1,71 @@
-# PHQ-9 Mental Health Risk Assessment (Explainable AI)
+# PHQ-9 Self-Check
 
-A web app that estimates emotional distress from PHQ-9 questionnaire answers with an XGBoost regression model, then explains each result in plain, supportive language using SHAP.
+A small web app for the PHQ-9 depression questionnaire. It scores the nine answers, shows which answers added the most to the score, suggests next steps and builds a PDF report. If someone reports thoughts of self-harm, it shows crisis helplines first.
 
-> **Educational use only.** This is an awareness tool, not a medical diagnosis. If distress feels overwhelming, please talk to a qualified professional.
+> **Educational use only.** This is an awareness tool, not a diagnosis. If you're struggling, please talk to a doctor or counsellor. In India, Tele-MANAS is free and open 24/7 on **14416**.
 
-![The result page: a PHQ score of 11.3 (Moderate), a confidence bar, a severity gauge, the answers that most influenced the result, and supportive suggestions](docs/result.png)
+![The result page: a score of 11 out of 27 (Moderate), a severity bar, the answers that added the most to the score, and suggestions](docs/result.png)
 
 ## What it does
 
-- Takes the nine PHQ-9 answers, plus age, gender, sleep quality, study pressure and financial pressure.
-- Predicts a continuous PHQ-9 score (0–27) with an XGBoost regressor, and maps it to a severity level from Minimal to Severe.
-- Uses SHAP values to find the answers that moved the result most, and turns them into short, empathetic explanations.
-- Shows a confidence bar, a severity gauge and up to three supportive, non-medical suggestions.
-- Builds a downloadable PDF report.
+- Asks the nine PHQ-9 questions with the standard time frame: "Over the last 2 weeks, how often have you been bothered by…". Every question needs an answer.
+- Adds up the answers (0 to 3 each) into a score from 0 to 27 and maps it to the standard severity bands: Minimal (0–4), Mild (5–9), Moderate (10–14), Moderately severe (15–19) and Severe (20–27).
+- Lists the answers that added the most to the score, and up to three suggestions. From a score of 10, the first suggestion is to talk to a doctor or counsellor.
+- Builds a one-page PDF report with the score, the answers and the suggestions.
+- Stores nothing.
 
-## Why regression?
+## Safety first
 
-PHQ-9 is a clinically validated questionnaire whose total is an ordinal score from 0 to 27. Predicting the score itself, rather than a yes/no class, keeps the nuance of symptom severity, makes the move between severity levels smooth, and makes the result easier to explain.
+Question 9 asks about thoughts of being better off dead or of self-harm. [Clinical guidance](https://dphhs.mt.gov/suicideprevention/toolkit/primarycare) treats any answer other than "Not at all" as needing follow-up, whatever the total score. So when question 9 is answered that way, the app shows this message above the score, and the PDF repeats it:
 
-## How it works
+![A message headed "Please reach out today" with the Tele-MANAS numbers 14416 and 1-800-891-4416, and 112 for emergencies](docs/safety.png)
 
-1. `app/templates/index.html` collects the answers and sends them to `POST /predict`.
-2. `app/app.py` loads the trained model (`model/xgb_reg.pkl`) and the SHAP explainer (`model/explainer.pkl`) once, at startup.
-3. The model predicts the score. The SHAP values for that prediction pick the five most influential answers, which become the plain-language explanations.
-4. `POST /download-report` builds the same result as a PDF with ReportLab.
+## Why it adds up the answers instead of using a model
 
-The model was trained in `notebook/PHQ9_Model_Training.ipynb` on `data/phq9.csv`.
+The first version of this project trained an XGBoost model to predict the PHQ-9 score and explained it with SHAP. But the PHQ-9 score is defined as the sum of the answers: in the dataset, `PHQ_Total` equals that sum in all 682 rows. A model can only approximate it.
+
+`notebook/model_vs_sum.py` gives all 262,144 possible sets of answers to that model and compares its score with the exact total:
+
+| | Model | Adding up |
+| --- | --- | --- |
+| Average difference from the true total | 0.75 points (largest 4.06) | 0 |
+| Answer sets put in the wrong severity band | 14.9% | 0% |
+
+So the app now adds up the answers, and its explanation is exact: each answer adds 0 to 3 points. The model and the notebook stay in the repo as the record of that first version.
+
+## API
+
+`POST /assess` with nine answers in question order, each from 0 ("Not at all") to 3 ("Nearly every day"):
+
+```json
+{"answers": [1, 2, 1, 2, 1, 1, 2, 1, 0]}
+```
+
+Response:
+
+```json
+{
+  "total": 11,
+  "max_total": 27,
+  "severity": "Moderate",
+  "summary": "Your answers suggest moderate symptoms of depression over the last 2 weeks.",
+  "symptoms": [
+    "Low mood or hopelessness: more than half the days",
+    "Tiredness or low energy: more than half the days",
+    "Trouble concentrating: more than half the days",
+    "Loss of interest or enjoyment: several days",
+    "Sleep problems: several days"
+  ],
+  "suggestions": [
+    "A score of 10 or more is a good reason to talk to a doctor or counsellor about how you've been feeling.",
+    "Talking with someone you trust about how you feel may help.",
+    "Prioritizing rest and a consistent sleep routine may help."
+  ],
+  "safety_concern": false
+}
+```
+
+`POST /report` takes the same body and returns the PDF. Both return `400` with an `error` message unless there are exactly nine answers, each a whole number from 0 to 3.
 
 ## Run it locally
 
@@ -40,75 +80,61 @@ pip install -r requirements.txt
 python app/app.py
 ```
 
-Then open http://127.0.0.1:5000.
+Then open http://127.0.0.1:5000. To run it the way a server does, use `gunicorn app.app:app`, the command in the `Procfile`.
 
-On macOS, XGBoost also needs the OpenMP runtime: `brew install libomp`.
+### Tests
 
-To run it the way a server does, use `gunicorn app.app:app`, the command in the `Procfile`.
-
-### Retrain the model (optional)
-
-Open `notebook/PHQ9_Model_Training.ipynb` and run all cells. It trains the model, builds the SHAP explainer and saves both `.pkl` files to `model/`.
-
-## Example response from `/predict`
-
-```json
-{
-  "phq_score": 11.3,
-  "severity": "Moderate",
-  "confidence": 72.15,
-  "summary": "Assessment indicates Moderate emotional distress.",
-  "explanation": [
-    "You’ve been experiencing low energy or fatigue, which may be contributing to your emotional state.",
-    "You’ve been experiencing low mood or sadness, which may be contributing to your emotional state."
-  ],
-  "suggestions": [
-    "Prioritizing rest and a consistent sleep routine may help.",
-    "Short focused sessions with breaks may help."
-  ]
-}
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
-The real response lists five explanations and up to three suggestions; this example is shortened.
+The tests cover the score and every band boundary, the question 9 rule, the input checks and the PDF.
+
+### The first version's model (optional)
+
+`notebook/PHQ9_Model_Training.ipynb` trains the model in `model/`, and `notebook/model_vs_sum.py` produces the comparison above. Both need the libraries in `notebook/requirements.txt`, and the notebook also needs Jupyter. On macOS, XGBoost needs the OpenMP runtime as well: `brew install libomp`.
+
+## Data
+
+`data/phq9.csv` comes from the [PHQ-9 Student Depression Dataset](https://doi.org/10.17632/kkzjk253cy.6) (version 6) by Md Abdullah Ibne Aziz Miraz, Snaholata Mondal and Shahriar Ahmed, published on Mendeley Data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It covers 682 students aged 17 to 26.
+
+The authors describe version 6 as a survey run under professional supervision; the first version, with 400 students, was described as synthetic. In this data 59.5% of students answer question 9 with something other than "Not at all", which is very high, so treat findings from it as illustrative.
+
+The app itself doesn't use the data: scoring follows the PHQ-9's published rules.
 
 ## Project structure
 
 ```
 mental-health-q9/
 ├── app/
-│   ├── app.py                   # Flask app: /, /predict, /download-report
-│   ├── templates/
-│   │   ├── index.html           # Questionnaire and results page
-│   │   └── report.html
+│   ├── app.py                     # Scoring, the question 9 rule, the PDF; routes /, /assess, /report
+│   ├── templates/index.html       # Questionnaire and results page
 │   └── static/style.css
-├── model/
-│   ├── xgb_reg.pkl              # Trained XGBoost model
-│   └── explainer.pkl            # SHAP explainer
+├── tests/test_app.py
+├── docs/                          # Screenshots
 ├── notebook/
-│   └── PHQ9_Model_Training.ipynb
-├── data/phq9.csv                # Dataset
-├── docs/result.png              # Screenshot
-├── requirements.txt             # Pinned versions
-├── .python-version              # 3.12
-└── Procfile                     # gunicorn app.app:app
+│   ├── PHQ9_Model_Training.ipynb  # First version: XGBoost and SHAP
+│   ├── model_vs_sum.py            # Compares that model with adding up the answers
+│   └── requirements.txt
+├── model/                         # First version's model and SHAP explainer
+├── data/phq9.csv
+├── requirements.txt               # The app
+├── requirements-dev.txt           # The app and pytest
+├── pytest.ini
+├── .python-version                # 3.12
+├── Procfile                       # gunicorn app.app:app
+└── LICENSE
 ```
 
-## Ethical considerations
+## Credits
 
-- The tool does not replace professional care, and it gives no medical advice.
-- Explanations are written to be supportive and non-alarming.
-- Users are encouraged to seek help if distress feels overwhelming.
+- The PHQ-9 was developed by Drs. Robert L. Spitzer, Janet B. W. Williams, Kurt Kroenke and colleagues, with an educational grant from Pfizer Inc.
+- Tele-MANAS is India's national tele-mental health helpline, run by the [Ministry of Health and Family Welfare](https://pib.gov.in/PressReleasePage.aspx?PRID=2022057). 112 is India's emergency number.
 
-## Tech stack
+## License
 
-Python · XGBoost · SHAP · scikit-learn · pandas · Flask · ReportLab · HTML, CSS and JavaScript
-
-## Future improvements
-
-- User progress tracking
-- Multilingual support
-- Cloud deployment
-- An analytics dashboard for clinicians
+The code is under the MIT license, in [LICENSE](LICENSE). The data keeps its own license, CC BY 4.0.
 
 ## Author
 
