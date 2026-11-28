@@ -1,204 +1,115 @@
-🧠 PHQ-9 Mental Health Risk Assessment (Explainable AI)
+# PHQ-9 Mental Health Risk Assessment (Explainable AI)
 
-A web-based mental health awareness tool that estimates emotional distress levels using the PHQ-9 questionnaire, powered by XGBoost regression and SHAP explainability.
+A web app that estimates emotional distress from PHQ-9 questionnaire answers with an XGBoost regression model, then explains each result in plain, supportive language using SHAP.
 
-⚠️ This project is intended for educational and awareness purposes only. It is not a medical diagnostic tool.
+> **Educational use only.** This is an awareness tool, not a medical diagnosis. If distress feels overwhelming, please talk to a qualified professional.
 
-🔍 Project Overview
+![The result page: a PHQ score of 11.3 (Moderate), a confidence bar, a severity gauge, the answers that most influenced the result, and supportive suggestions](docs/result.png)
 
-Mental health assessments often rely on static scores without clear explanations.
-This project aims to make mental health prediction:
+## What it does
 
-Explainable (why the model made a decision)
+- Takes the nine PHQ-9 answers, plus age, gender, sleep quality, study pressure and financial pressure.
+- Predicts a continuous PHQ-9 score (0–27) with an XGBoost regressor, and maps it to a severity level from Minimal to Severe.
+- Uses SHAP values to find the answers that moved the result most, and turns them into short, empathetic explanations.
+- Shows a confidence bar, a severity gauge and up to three supportive, non-medical suggestions.
+- Builds a downloadable PDF report.
 
-Human-centric (empathetic, supportive language)
+## Why regression?
 
-Transparent (confidence, severity gauge, explanations)
+PHQ-9 is a clinically validated questionnaire whose total is an ordinal score from 0 to 27. Predicting the score itself, rather than a yes/no class, keeps the nuance of symptom severity, makes the move between severity levels smooth, and makes the result easier to explain.
 
-Accessible (simple web interface)
+## How it works
 
-The system predicts a PHQ-9 score, maps it to a severity level, and explains the result using SHAP values in plain, supportive language.
+1. `app/templates/index.html` collects the answers and sends them to `POST /predict`.
+2. `app/app.py` loads the trained model (`model/xgb_reg.pkl`) and the SHAP explainer (`model/explainer.pkl`) once, at startup.
+3. The model predicts the score. The SHAP values for that prediction pick the five most influential answers, which become the plain-language explanations.
+4. `POST /download-report` builds the same result as a PDF with ReportLab.
 
-✨ Key Features
+The model was trained in `notebook/PHQ9_Model_Training.ipynb` on `data/phq9.csv`.
 
-✅ PHQ-9 based mental health scoring
+## Run it locally
 
-📈 XGBoost Regression for continuous severity estimation
+You need Python 3.12.
 
-🧠 SHAP Explainability (feature-level explanations)
-
-🎯 Risk severity levels: Minimal → Severe
-
-📊 Confidence bar & severity gauge
-
-💬 Empathetic, human-readable explanations
-
-🤝 Supportive (non-medical) suggestions
-
-🌐 Flask-based web interface
-
-🧠 Why PHQ-9?
-
-PHQ-9 is a clinically validated questionnaire widely used to assess depression severity.
-
-Unlike simple binary classification, PHQ-9:
-
-Produces an ordinal score (0–27)
-
-Represents severity on a continuous scale
-
-👉 Therefore, regression is more suitable than pure classification.
-
-⚙️ Model & Approach
-🔹 Model
-
-XGBoost Regressor
-
-Predicts continuous PHQ-9 score
-
-🔹 Why Regression (not just classification)?
-
-Preserves symptom severity nuance
-
-Allows smoother severity transitions
-
-Improves interpretability
-
-🔹 Explainability
-
-SHAP values identify which symptoms influenced predictions most
-
-Explanations are converted into empathetic text
-
-🧱 Project Structure
-Mental-Health-PHQ9/
-│
-├── app/
-│   ├── app.py                 # Flask application
-│   ├── templates/
-│   │   └── index.html         # Frontend UI
-│   └── static/
-│       └── style.css          # Styling
-│
-├── model/
-│   ├── xgb_reg.pkl            # Trained XGBoost model
-│   └── explainer.pkl          # SHAP explainer
-│
-├── notebooks/
-│   └── PHQ9_Model_Training.ipynb  # Model training & analysis
-│
-├── data/
-│   └── PHQ-9.csv              # Dataset
-│
-├── requirements.txt
-└── README.md
-
-🚀 How to Run the Project (Step-by-Step)
-1️⃣ Clone the repository
-git clone https://github.com/your-username/Mental-Health-PHQ9.git
-cd Mental-Health-PHQ9
-
-2️⃣ Create & activate virtual environment
-
-Windows
-
-python -m venv venv
-venv\Scripts\activate
-
-
-Linux / macOS
-
-python3 -m venv venv
-source venv/bin/activate
-
-3️⃣ Install dependencies
+```bash
+git clone https://github.com/Pratyush10000/mental-health-q9.git
+cd mental-health-q9
+python3.12 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python app/app.py
+```
 
-4️⃣ (Optional) Train the model yourself
+Then open http://127.0.0.1:5000.
 
-Open the notebook:
+On macOS, XGBoost also needs the OpenMP runtime: `brew install libomp`.
 
-jupyter notebook notebooks/PHQ9_Model_Training.ipynb
+To run it the way a server does, use `gunicorn app.app:app`, the command in the `Procfile`.
 
+### Retrain the model (optional)
 
-Run all cells to:
+Open `notebook/PHQ9_Model_Training.ipynb` and run all cells. It trains the model, builds the SHAP explainer and saves both `.pkl` files to `model/`.
 
-Train XGBoost regression model
+## Example response from `/predict`
 
-Generate SHAP explainer
-
-Save .pkl files to /model
-
-(You can skip this if model files already exist.)
-
-5️⃣ Run the Flask app
-cd app
-python app.py
-
-6️⃣ Open in browser
-http://127.0.0.1:5000
-
-🖥️ Web Interface Preview
-
-Users can:
-
-Answer PHQ-9 questions
-
-View predicted score & severity
-
-See confidence level
-
-Understand why the model reached that conclusion
-
-Receive supportive suggestions
-
-🧪 Example Output
+```json
 {
-  "phq_score": 4.05,
-  "severity": "Mild",
-  "confidence": 75.77,
+  "phq_score": 11.3,
+  "severity": "Moderate",
+  "confidence": 72.15,
+  "summary": "Assessment indicates Moderate emotional distress.",
   "explanation": [
-    "You reported fewer difficulties related to low energy or fatigue.",
-    "You’ve been experiencing difficulty concentrating, which may be contributing to your emotional state."
+    "You’ve been experiencing low energy or fatigue, which may be contributing to your emotional state.",
+    "You’ve been experiencing low mood or sadness, which may be contributing to your emotional state."
+  ],
+  "suggestions": [
+    "Prioritizing rest and a consistent sleep routine may help.",
+    "Short focused sessions with breaks may help."
   ]
 }
+```
 
-⚠️ Ethical Considerations
+The real response lists five explanations and up to three suggestions; this example is shortened.
 
-This tool does not replace professional care
+## Project structure
 
-No medical advice is provided
+```
+mental-health-q9/
+├── app/
+│   ├── app.py                   # Flask app: /, /predict, /download-report
+│   ├── templates/
+│   │   ├── index.html           # Questionnaire and results page
+│   │   └── report.html
+│   └── static/style.css
+├── model/
+│   ├── xgb_reg.pkl              # Trained XGBoost model
+│   └── explainer.pkl            # SHAP explainer
+├── notebook/
+│   └── PHQ9_Model_Training.ipynb
+├── data/phq9.csv                # Dataset
+├── docs/result.png              # Screenshot
+├── requirements.txt             # Pinned versions
+├── .python-version              # 3.12
+└── Procfile                     # gunicorn app.app:app
+```
 
-Explanations are designed to be supportive and non-alarming
+## Ethical considerations
 
-Users are encouraged to seek help if distress feels overwhelming
+- The tool does not replace professional care, and it gives no medical advice.
+- Explanations are written to be supportive and non-alarming.
+- Users are encouraged to seek help if distress feels overwhelming.
 
-🛠️ Tech Stack
+## Tech stack
 
-Python
+Python · XGBoost · SHAP · scikit-learn · pandas · Flask · ReportLab · HTML, CSS and JavaScript
 
-XGBoost
+## Future improvements
 
-SHAP
+- User progress tracking
+- Multilingual support
+- Cloud deployment
+- An analytics dashboard for clinicians
 
-Scikit-learn
+## Author
 
-Flask
-
-HTML / CSS / JavaScript
-
-📌 Future Improvements
-
-User progress tracking
-
-Multilingual support
-
-Cloud deployment
-
-Clinician-oriented analytics dashboard
-
-👤 Author
-
-Pratyush Kumar Dubey
-B.Tech Computer Science (Final Year)
-Interest areas: Machine Learning, Explainable AI, Web Developme
+**Pratyush Kumar Dubey**, Software Engineer · [GitHub](https://github.com/Pratyush10000) · [LinkedIn](https://www.linkedin.com/in/pratyush-dubey-4a42a025b/)
