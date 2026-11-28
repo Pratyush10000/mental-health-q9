@@ -41,6 +41,13 @@ SYMPTOMS = [
 
 SELF_HARM_QUESTION = 8
 MAX_TOTAL = 3 * len(QUESTIONS)
+QUICK_QUESTIONS = [0, 1, SELF_HARM_QUESTION]
+
+QUICK_STOP_MESSAGE = (
+    "You answered \"Not at all\" to all three questions, so your full PHQ-9 score is very likely under 10, "
+    "the range for minimal or mild symptoms. You can stop here, or answer the other 6 questions for an exact score."
+)
+QUICK_CONTINUE_MESSAGE = "Please answer the other 6 questions for your result."
 
 BANDS = [
     (4, "Minimal", "Your answers suggest minimal or no symptoms of depression over the last 2 weeks."),
@@ -82,12 +89,12 @@ DISCLAIMER = (
 )
 
 
-def parse_answers(payload):
+def parse_answers(payload, count=len(QUESTIONS)):
     if not isinstance(payload, dict):
         return None, "Send a JSON object with an 'answers' list."
     answers = payload.get("answers")
-    if not isinstance(answers, list) or len(answers) != len(QUESTIONS):
-        return None, f"'answers' must be a list of {len(QUESTIONS)} numbers, one for each question."
+    if not isinstance(answers, list) or len(answers) != count:
+        return None, f"'answers' must be a list of {count} numbers, one for each question."
     for number, answer in enumerate(answers, start=1):
         if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer <= 3:
             return None, f"Answer {number} must be a whole number from 0 to 3."
@@ -120,6 +127,15 @@ def assess(answers):
         "symptoms": symptoms,
         "suggestions": suggestions[:3],
         "safety_concern": answers[SELF_HARM_QUESTION] > 0,
+    }
+
+
+def quick_check(answers):
+    can_stop = all(answer == 0 for answer in answers)
+    return {
+        "can_stop": can_stop,
+        "message": QUICK_STOP_MESSAGE if can_stop else QUICK_CONTINUE_MESSAGE,
+        "safety_concern": answers[-1] > 0,
     }
 
 
@@ -184,7 +200,7 @@ def build_report(answers, result):
 
 @app.route("/")
 def home():
-    return render_template("index.html", questions=QUESTIONS, answers=ANSWERS)
+    return render_template("index.html", questions=QUESTIONS, answers=ANSWERS, quick_questions=QUICK_QUESTIONS)
 
 
 @app.route("/assess", methods=["POST"])
@@ -193,6 +209,14 @@ def assess_route():
     if error:
         return jsonify({"error": error}), 400
     return jsonify(assess(answers))
+
+
+@app.route("/quick-check", methods=["POST"])
+def quick_check_route():
+    answers, error = parse_answers(request.get_json(silent=True), count=len(QUICK_QUESTIONS))
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify(quick_check(answers))
 
 
 @app.route("/report", methods=["POST"])

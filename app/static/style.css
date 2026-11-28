@@ -29,6 +29,33 @@ h1, h2 {
     margin-bottom: 20px;
 }
 
+.mode-switch {
+    text-align: center;
+    margin: -8px 0 16px;
+}
+
+.link-button {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: #0056b3;
+    font-size: 15px;
+    text-decoration: underline;
+    border-radius: 0;
+}
+
+.link-button:hover {
+    background: none;
+    color: #003d80;
+}
+
+.quick-note {
+    background: #eef4ff;
+    border-radius: 8px;
+    padding: 10px 14px;
+}
+
 .stem {
     font-size: 17px;
     font-weight: bold;

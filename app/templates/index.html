@@ -16,35 +16,49 @@
         Nine questions about how you've been feeling. It takes about two minutes.
         <br><strong>This is not a diagnosis.</strong> Your answers aren't stored.
     </p>
+    <p class="mode-switch">
+        <button type="button" id="quickToggle" class="link-button">Short on time? Start with 3 questions</button>
+    </p>
 
     <form id="phqForm">
         <p class="stem">Over the last 2 weeks, how often have you been bothered by any of the following problems?</p>
+        <p id="quickNote" class="quick-note" hidden>
+            Quick check: questions 1, 2 and 9 only.
+            <button type="button" id="fullToggle" class="link-button">Answer all 9 instead</button>
+        </p>
 
         {% for question in questions %}
         {% set qid = "q" ~ loop.index0 %}
-        <label for="{{ qid }}">{{ loop.index }}. {{ question }}</label>
-        <select id="{{ qid }}" name="{{ qid }}" required>
-            <option value="" disabled selected>Choose an answer</option>
-            {% for answer in answers %}
-            <option value="{{ loop.index0 }}">{{ answer }}</option>
-            {% endfor %}
-        </select>
+        <div class="question" data-index="{{ loop.index0 }}">
+            <label for="{{ qid }}">{{ loop.index }}. {{ question }}</label>
+            <select id="{{ qid }}" name="{{ qid }}" required>
+                <option value="" disabled selected>Choose an answer</option>
+                {% for answer in answers %}
+                <option value="{{ loop.index0 }}">{{ answer }}</option>
+                {% endfor %}
+            </select>
+        </div>
         {% endfor %}
 
-        <button type="submit">See my result</button>
+        <button type="submit" id="submitBtn">See my result</button>
         <p id="formError" class="form-error" role="alert" hidden></p>
     </form>
 
+    <div id="safety" class="safety" hidden>
+        <h2>Please reach out today</h2>
+        <p>You said you've had thoughts that you would be better off dead or of hurting yourself. You don't have to handle this alone.</p>
+        <p>In India, call <strong>Tele-MANAS</strong> on <a href="tel:14416">14416</a> or <a href="tel:18008914416">1-800-891-4416</a>. It's free, open 24/7 and available in many languages.</p>
+        <p>If you might act on these thoughts or are in danger now, call <a href="tel:112">112</a>.</p>
+        <p class="small">Outside India? Find a helpline at <a href="https://findahelpline.com" rel="noopener">findahelpline.com</a>.</p>
+    </div>
+
+    <section id="quickOutput" class="result" aria-live="polite" hidden>
+        <h2>Quick check</h2>
+        <p id="quickMessage"></p>
+        <button type="button" id="continueBtn">Answer the other 6 questions</button>
+    </section>
+
     <section id="output" class="result" aria-live="polite" hidden>
-
-        <div id="safety" class="safety" hidden>
-            <h2>Please reach out today</h2>
-            <p>You said you've had thoughts that you would be better off dead or of hurting yourself. You don't have to handle this alone.</p>
-            <p>In India, call <strong>Tele-MANAS</strong> on <a href="tel:14416">14416</a> or <a href="tel:18008914416">1-800-891-4416</a>. It's free, open 24/7 and available in many languages.</p>
-            <p>If you might act on these thoughts or are in danger now, call <a href="tel:112">112</a>.</p>
-            <p class="small">Outside India? Find a helpline at <a href="https://findahelpline.com" rel="noopener">findahelpline.com</a>.</p>
-        </div>
-
         <h2>Your result</h2>
         <p class="score"><span id="total"></span><span class="out-of"> / {{ 3 * questions|length }}</span> · <span id="severity"></span></p>
         <div class="bar" aria-hidden="true">
@@ -72,13 +86,30 @@
 
 <script>
 const QUESTION_COUNT = {{ questions|length }};
+const QUICK_QUESTIONS = {{ quick_questions|tojson }};
 const form = document.getElementById("phqForm");
-const output = document.getElementById("output");
+const submitBtn = document.getElementById("submitBtn");
 const formError = document.getElementById("formError");
+const safety = document.getElementById("safety");
+const quickOutput = document.getElementById("quickOutput");
+const output = document.getElementById("output");
+let quickMode = false;
 let lastAnswers = null;
 
-function readAnswers() {
-    return Array.from({ length: QUESTION_COUNT }, (_, i) => Number(document.getElementById(`q${i}`).value));
+function setQuickMode(on) {
+    quickMode = on;
+    document.querySelectorAll(".question").forEach((question) => {
+        const hide = on && !QUICK_QUESTIONS.includes(Number(question.dataset.index));
+        question.hidden = hide;
+        question.querySelector("select").required = !hide;
+    });
+    document.getElementById("quickNote").hidden = !on;
+    document.getElementById("quickToggle").hidden = on;
+    submitBtn.textContent = on ? "Check these 3 answers" : "See my result";
+}
+
+function answerOf(index) {
+    return Number(document.getElementById(`q${index}`).value);
 }
 
 function fillList(id, items) {
@@ -103,26 +134,42 @@ async function postAnswers(path, answers) {
     });
 }
 
-form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    formError.hidden = true;
-    const answers = readAnswers();
-
+async function send(path, answers) {
     let res;
     try {
-        res = await postAnswers("/assess", answers);
+        res = await postAnswers(path, answers);
     } catch {
         showError("Couldn't reach the server. Please try again.");
-        return;
+        return null;
     }
     const out = await res.json();
     if (!res.ok) {
         showError(out.error || "Something went wrong. Please try again.");
-        return;
+        return null;
     }
+    return out;
+}
 
+function showFirst(section, out) {
+    safety.hidden = !out.safety_concern;
+    section.hidden = false;
+    (out.safety_concern ? safety : section).scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function runQuickCheck() {
+    const out = await send("/quick-check", QUICK_QUESTIONS.map(answerOf));
+    if (!out) return;
+    output.hidden = true;
+    document.getElementById("quickMessage").textContent = out.message;
+    showFirst(quickOutput, out);
+}
+
+async function runFullCheck() {
+    const answers = Array.from({ length: QUESTION_COUNT }, (_, i) => answerOf(i));
+    const out = await send("/assess", answers);
+    if (!out) return;
     lastAnswers = answers;
-    document.getElementById("safety").hidden = !out.safety_concern;
+    quickOutput.hidden = true;
     document.getElementById("total").textContent = out.total;
     document.getElementById("severity").textContent = out.severity;
     document.getElementById("summary").textContent = out.summary;
@@ -134,10 +181,27 @@ form.addEventListener("submit", async (event) => {
     fillList("symptoms", out.symptoms);
     document.getElementById("noSymptoms").hidden = out.symptoms.length > 0;
     fillList("suggestions", out.suggestions);
+    showFirst(output, out);
+}
 
-    output.hidden = false;
-    const first = out.safety_concern ? document.getElementById("safety") : output;
-    first.scrollIntoView({ behavior: "smooth", block: "start" });
+form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    formError.hidden = true;
+    if (quickMode) runQuickCheck();
+    else runFullCheck();
+});
+
+document.getElementById("quickToggle").addEventListener("click", () => setQuickMode(true));
+document.getElementById("fullToggle").addEventListener("click", () => setQuickMode(false));
+
+document.getElementById("continueBtn").addEventListener("click", () => {
+    setQuickMode(false);
+    quickOutput.hidden = true;
+    const next = document.querySelector(".question:not([hidden]) select:invalid");
+    if (next) {
+        next.scrollIntoView({ behavior: "smooth", block: "center" });
+        next.focus({ preventScroll: true });
+    }
 });
 
 document.getElementById("downloadBtn").addEventListener("click", async () => {

@@ -1,6 +1,8 @@
+import itertools
+
 import pytest
 
-from app.app import MAX_TOTAL, QUESTIONS, app, assess
+from app.app import MAX_TOTAL, QUESTIONS, QUICK_QUESTIONS, app, assess, quick_check
 
 
 @pytest.fixture
@@ -117,6 +119,46 @@ def test_report_is_a_pdf(client, answers):
 
 def test_report_rejects_invalid_input(client):
     assert client.post("/report", json={"answers": [9] * 9}).status_code == 400
+
+
+def test_quick_check_asks_questions_1_2_and_9():
+    assert [index + 1 for index in QUICK_QUESTIONS] == [1, 2, 9]
+
+
+def test_quick_check_stops_only_when_all_three_answers_are_not_at_all():
+    for answers in itertools.product(range(4), repeat=3):
+        result = quick_check(list(answers))
+        assert result["can_stop"] is (answers == (0, 0, 0)), answers
+        assert result["safety_concern"] is (answers[2] > 0), answers
+
+
+def test_quick_check_endpoint(client):
+    res = client.post("/quick-check", json={"answers": [0, 0, 0]})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["can_stop"] is True
+    assert body["safety_concern"] is False
+    assert "under 10" in body["message"]
+
+    body = client.post("/quick-check", json={"answers": [0, 0, 1]}).get_json()
+    assert body["can_stop"] is False
+    assert body["safety_concern"] is True
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"answers": [0, 0]}, {"answers": [0] * 9}, {"answers": [0, 0, 4]}, {"answers": [0, "0", 0]}],
+)
+def test_quick_check_rejects_invalid_input(client, payload):
+    res = client.post("/quick-check", json=payload)
+    assert res.status_code == 400
+    assert "error" in res.get_json()
+
+
+def test_page_offers_the_quick_check(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="quickToggle"' in html
+    assert html.count('class="question"') == len(QUESTIONS)
 
 
 def test_page_shows_the_two_week_time_frame_and_labelled_questions(client):
