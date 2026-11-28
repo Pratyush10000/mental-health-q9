@@ -1,6 +1,11 @@
+[hidden] {
+    display: none !important;
+}
+
 body {
     font-family: Arial, sans-serif;
     background: #f4f6f9;
+    color: #1d2939;
     margin: 0;
     padding: 20px;
 }
@@ -14,7 +19,7 @@ body {
     box-shadow: 0 0 15px rgba(0,0,0,0.1);
 }
 
-h1, h2, h3 {
+h1, h2 {
     text-align: center;
 }
 
@@ -22,6 +27,14 @@ h1, h2, h3 {
     text-align: center;
     color: #555;
     margin-bottom: 20px;
+}
+
+.stem {
+    font-size: 17px;
+    font-weight: bold;
+    background: #f2f4f7;
+    border-radius: 8px;
+    padding: 12px 14px;
 }
 
 label {
@@ -35,6 +48,10 @@ input, select, button {
     width: 100%;
     padding: 8px;
     margin-top: 5px;
+}
+
+select:invalid {
+    color: #667085;
 }
 
 button {
@@ -51,19 +68,54 @@ button:hover {
     background: #0056b3;
 }
 
-hr {
-    margin: 25px 0;
+.form-error {
+    color: #b42318;
+    font-weight: bold;
 }
 
 .result {
     margin-top: 30px;
+    border-top: 1px solid #e4e7ec;
+    padding-top: 10px;
 }
 
-.hidden {
-    display: none;
+.safety {
+    border: 1px solid #fda29b;
+    border-left: 6px solid #b42318;
+    background: #fef3f2;
+    border-radius: 8px;
+    padding: 4px 16px 8px;
+    margin: 10px 0 20px;
 }
 
-/* Bars */
+.safety h2 {
+    text-align: left;
+    color: #b42318;
+    font-size: 20px;
+}
+
+.safety a {
+    color: #b42318;
+    font-weight: bold;
+}
+
+.small {
+    font-size: 14px;
+    color: #475467;
+}
+
+.score {
+    text-align: center;
+    font-size: 26px;
+    font-weight: bold;
+    margin: 10px 0;
+}
+
+.out-of {
+    color: #667085;
+    font-weight: normal;
+}
+
 .bar {
     width: 100%;
     height: 18px;
@@ -80,19 +132,20 @@ hr {
     transition: width 1s ease-in-out, background-color 0.4s ease;
 }
 
-/* Severity colors */
 .minimal { background: #2ecc71; }
 .mild { background: #f1c40f; }
 .moderate { background: #e67e22; }
 .moderately-severe { background: #e74c3c; }
 .severe { background: #c0392b; }
 
-/* Confidence colors */
-.conf-high { background: #2ecc71; }
-.conf-medium { background: #f1c40f; }
-.conf-low { background: #e74c3c; }
+.credits {
+    margin-top: 30px;
+    border-top: 1px solid #e4e7ec;
+    padding-top: 10px;
+    font-size: 13px;
+    color: #475467;
+}
 
-/* Mobile */
 @media (max-width: 600px) {
     .container {
         padding: 15px;

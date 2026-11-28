@@ -1,42 +1,19 @@
-from flask import Flask, request, jsonify, render_template, send_file
-import pickle
-import numpy as np
-import pandas as pd
-from datetime import datetime
 import io
-
-# ===== PDF (SAFE & STABLE) =====
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
-
-# ===============================
-# App setup
-# ===============================
-app = Flask(__name__)
-
-# ===============================
-# Load model & SHAP explainer
-# ===============================
 import os
+from datetime import datetime
+from xml.sax.saxutils import escape
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from flask import Flask, jsonify, render_template, request, send_file
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-MODEL_PATH = os.path.join(BASE_DIR, "model", "xgb_reg.pkl")
-EXPLAINER_PATH = os.path.join(BASE_DIR, "model", "explainer.pkl")
+app = Flask(__name__)
+app.json.sort_keys = False
 
-with open(MODEL_PATH, "rb") as f:
-    model = pickle.load(f)
-
-with open(EXPLAINER_PATH, "rb") as f:
-    explainer = pickle.load(f)
-
-
-print("✅ Model & explainer loaded successfully")
-
-# ===============================
-# Feature order
-# ===============================
-FEATURES = [
+QUESTIONS = [
     "Little interest or pleasure in doing things",
     "Feeling down, depressed, or hopeless",
     "Trouble falling or staying asleep, or sleeping too much",
@@ -46,176 +23,186 @@ FEATURES = [
     "Trouble concentrating on things, such as reading the newspaper or watching television",
     "Moving or speaking so slowly that other people could have noticed? Or the opposite—being so fidgety or restless that you have been moving around a lot more than usual",
     "Thoughts that you would be better off dead or of hurting yourself in some way",
-    "Age",
-    "Gender",
-    "Sleep Quality",
-    "Study Pressure",
-    "Financial Pressure"
 ]
 
-# ===============================
-# Human-readable names
-# ===============================
-FEATURE_MAP = {
-    "Little interest or pleasure in doing things": "loss of interest or enjoyment",
-    "Feeling down, depressed, or hopeless": "low mood or sadness",
-    "Trouble falling or staying asleep, or sleeping too much": "sleep difficulties",
-    "Feeling tired or having little energy": "low energy or fatigue",
-    "Poor appetite or overeating": "changes in appetite",
-    "Feeling bad about yourself—or that you are a failure or have let yourself or your family down": "negative self-perception",
-    "Trouble concentrating on things, such as reading the newspaper or watching television": "difficulty concentrating",
-    "Moving or speaking so slowly that other people could have noticed? Or the opposite—being so fidgety or restless that you have been moving around a lot more than usual": "restlessness or slowed movement",
-    "Thoughts that you would be better off dead or of hurting yourself in some way": "distressing or harmful thoughts"
+ANSWERS = ["Not at all", "Several days", "More than half the days", "Nearly every day"]
+
+SYMPTOMS = [
+    "Loss of interest or enjoyment",
+    "Low mood or hopelessness",
+    "Sleep problems",
+    "Tiredness or low energy",
+    "Changes in appetite",
+    "Feeling bad about yourself",
+    "Trouble concentrating",
+    "Slowed movement or restlessness",
+    "Thoughts of being better off dead or of self-harm",
+]
+
+SELF_HARM_QUESTION = 8
+MAX_TOTAL = 3 * len(QUESTIONS)
+
+BANDS = [
+    (4, "Minimal", "Your answers suggest minimal or no symptoms of depression over the last 2 weeks."),
+    (9, "Mild", "Your answers suggest mild symptoms of depression over the last 2 weeks."),
+    (14, "Moderate", "Your answers suggest moderate symptoms of depression over the last 2 weeks."),
+    (19, "Moderately severe", "Your answers suggest moderately severe symptoms of depression over the last 2 weeks."),
+    (27, "Severe", "Your answers suggest severe symptoms of depression over the last 2 weeks."),
+]
+
+PROFESSIONAL_HELP = {
+    "Moderate": "A score of 10 or more is a good reason to talk to a doctor or counsellor about how you've been feeling.",
+    "Moderately severe": "Please talk to a doctor or counsellor soon about how you've been feeling.",
+    "Severe": "Please talk to a doctor or mental health professional as soon as you can.",
 }
 
-# ===============================
-# Severity mapping
-# ===============================
-def phq_severity(score):
-    if score <= 4: return "Minimal"
-    elif score <= 9: return "Mild"
-    elif score <= 14: return "Moderate"
-    elif score <= 19: return "Moderately Severe"
-    else: return "Severe"
+SYMPTOM_TIPS = [
+    "Making time for small things you used to enjoy may help.",
+    "Talking with someone you trust about how you feel may help.",
+    "Reducing screen time before bed may improve your sleep.",
+    "Prioritizing rest and a consistent sleep routine may help.",
+    "Regular, balanced meals can support your wellbeing.",
+    "Practicing self-compassion may help.",
+    "Short, focused work sessions with breaks may help.",
+    "Light physical activity, like a short walk, may help.",
+    None,
+]
 
-# ===============================
-# SHAP explanation
-# ===============================
-def generate_explanation(shap_values, feature_names, top_k=5):
-    pairs = list(zip(feature_names, shap_values))
-    pairs.sort(key=lambda x: abs(x[1]), reverse=True)
+SAFETY_TEXT = (
+    "<b>Please reach out today.</b> You said you've had thoughts that you would be better off dead "
+    "or of hurting yourself. You don't have to handle this alone. In India, call Tele-MANAS on 14416 "
+    "or 1-800-891-4416: it's free, open 24/7 and available in many languages. If you might act on "
+    "these thoughts or are in danger now, call 112. Outside India, find a helpline at findahelpline.com."
+)
 
-    explanations = []
-    for feature, value in pairs[:top_k]:
-        readable = FEATURE_MAP.get(feature, feature.lower())
-        if value > 0:
-            explanations.append(
-                f"You’ve been experiencing {readable}, which may be contributing to your emotional state."
-            )
-        else:
-            explanations.append(
-                f"You reported fewer difficulties related to {readable}, which appears to be a positive factor."
-            )
-    return explanations
+DISCLAIMER = (
+    "This report is for awareness and education only. It is not a diagnosis and does not replace a "
+    "doctor or mental health professional. The PHQ-9 was developed by Drs. Robert L. Spitzer, "
+    "Janet B. W. Williams, Kurt Kroenke and colleagues, with an educational grant from Pfizer Inc."
+)
 
-# ===============================
-# Suggestions
-# ===============================
-SUGGESTION_MAP = {
-    "low energy or fatigue": "Prioritizing rest and a consistent sleep routine may help.",
-    "sleep difficulties": "Reducing screen time before bed may improve sleep quality.",
-    "difficulty concentrating": "Short focused sessions with breaks may help.",
-    "negative self-perception": "Practicing self-compassion may be beneficial.",
-    "changes in appetite": "Regular balanced meals can support wellbeing.",
-    "restlessness or slowed movement": "Light physical activity may help.",
-    "distressing or harmful thoughts": "Reaching out to trusted support may help."
-}
 
-def generate_suggestions(explanations):
+def parse_answers(payload):
+    if not isinstance(payload, dict):
+        return None, "Send a JSON object with an 'answers' list."
+    answers = payload.get("answers")
+    if not isinstance(answers, list) or len(answers) != len(QUESTIONS):
+        return None, f"'answers' must be a list of {len(QUESTIONS)} numbers, one for each question."
+    for number, answer in enumerate(answers, start=1):
+        if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer <= 3:
+            return None, f"Answer {number} must be a whole number from 0 to 3."
+    return answers, None
+
+
+def severity_for(total):
+    for upper, name, summary in BANDS:
+        if total <= upper:
+            return name, summary
+    raise ValueError(f"total out of range: {total}")
+
+
+def assess(answers):
+    total = sum(answers)
+    severity, summary = severity_for(total)
+    ranked = sorted((i for i, a in enumerate(answers) if a > 0), key=lambda i: (-answers[i], i))
+    symptoms = [f"{SYMPTOMS[i]}: {ANSWERS[answers[i]].lower()}" for i in ranked[:5]]
     suggestions = []
-    for text in explanations:
-        for key, val in SUGGESTION_MAP.items():
-            if key in text:
-                suggestions.append(val)
-    return list(dict.fromkeys(suggestions))[:3]
+    if severity in PROFESSIONAL_HELP:
+        suggestions.append(PROFESSIONAL_HELP[severity])
+    suggestions += [SYMPTOM_TIPS[i] for i in ranked if SYMPTOM_TIPS[i]]
+    if not suggestions:
+        suggestions.append("Keep up the routines that help you feel well.")
+    return {
+        "total": total,
+        "max_total": MAX_TOTAL,
+        "severity": severity,
+        "summary": summary,
+        "symptoms": symptoms,
+        "suggestions": suggestions[:3],
+        "safety_concern": answers[SELF_HARM_QUESTION] > 0,
+    }
 
-# ===============================
-# UI
-# ===============================
+
+def build_report(answers, result):
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=20 * mm,
+        rightMargin=20 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title="PHQ-9 self-check report",
+    )
+    styles = getSampleStyleSheet()
+    body = styles["BodyText"]
+    small = ParagraphStyle("Small", parent=body, fontSize=8.5, leading=11, textColor=colors.HexColor("#475467"))
+
+    story = [
+        Paragraph("PHQ-9 self-check report", styles["Title"]),
+        Paragraph(datetime.now().strftime("%d %B %Y"), body),
+        Spacer(1, 4 * mm),
+    ]
+    if result["safety_concern"]:
+        box = Table([[Paragraph(SAFETY_TEXT, body)]], colWidths=[doc.width])
+        box.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#b42318")),
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef3f2")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        story += [box, Spacer(1, 5 * mm)]
+
+    story += [
+        Paragraph(f"Score: {result['total']} out of {MAX_TOTAL} ({escape(result['severity'])})", styles["Heading2"]),
+        Paragraph(escape(result["summary"]), body),
+    ]
+    if result["symptoms"]:
+        story.append(Paragraph("What added the most to your score", styles["Heading3"]))
+        story += [Paragraph(f"• {escape(s)}", body) for s in result["symptoms"]]
+    story.append(Paragraph("Things that may help", styles["Heading3"]))
+    story += [Paragraph(f"• {escape(s)}", body) for s in result["suggestions"]]
+
+    story.append(Paragraph("Your answers (over the last 2 weeks)", styles["Heading3"]))
+    rows = [
+        [Paragraph(f"{number}. {escape(question)}", body), Paragraph(ANSWERS[answer], body)]
+        for number, (question, answer) in enumerate(zip(QUESTIONS, answers), start=1)
+    ]
+    table = Table(rows, colWidths=[doc.width * 0.68, doc.width * 0.32])
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#d0d5dd")),
+    ]))
+    story += [table, Spacer(1, 6 * mm), Paragraph(escape(DISCLAIMER), small)]
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
 @app.route("/")
 def home():
-    return render_template("index.html")
+    return render_template("index.html", questions=QUESTIONS, answers=ANSWERS)
 
-# ===============================
-# Prediction API
-# ===============================
-@app.route("/predict", methods=["POST"])
-def predict():
-    data = request.json
-    X = pd.DataFrame([data], columns=FEATURES)
 
-    phq_score = float(model.predict(X)[0])
-    severity = phq_severity(phq_score)
+@app.route("/assess", methods=["POST"])
+def assess_route():
+    answers, error = parse_answers(request.get_json(silent=True))
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify(assess(answers))
 
-    shap_vals = explainer(X).values[0]
-    explanation = generate_explanation(shap_vals, FEATURES)
 
-    confidence = round(min(95, max(60, 100 - np.std(shap_vals) * 50)), 2)
+@app.route("/report", methods=["POST"])
+def report_route():
+    answers, error = parse_answers(request.get_json(silent=True))
+    if error:
+        return jsonify({"error": error}), 400
+    pdf = build_report(answers, assess(answers))
+    return send_file(pdf, as_attachment=True, download_name="PHQ9_Self_Check.pdf", mimetype="application/pdf")
 
-    return jsonify({
-        "phq_score": round(phq_score, 2),
-        "severity": severity,
-        "confidence": confidence,
-        "summary": f"Assessment indicates {severity} emotional distress.",
-        "explanation": explanation,
-        "suggestions": generate_suggestions(explanation)
-    })
 
-# ===============================
-# PDF Download (FIXED)
-# ===============================
-@app.route("/download-report", methods=["POST"])
-def download_report():
-    data = request.json
-    X = pd.DataFrame([data], columns=FEATURES)
-
-    phq_score = float(model.predict(X)[0])
-    severity = phq_severity(phq_score)
-
-    shap_vals = explainer(X).values[0]
-    explanation = generate_explanation(shap_vals, FEATURES)
-
-    confidence = round(min(95, max(60, 100 - np.std(shap_vals) * 50)), 2)
-    suggestions = generate_suggestions(explanation)
-
-    buffer = io.BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
-
-    y = 800
-    c.setFont("Helvetica-Bold", 16)
-    c.drawString(50, y, " Mental Health Assessment Report")
-    y -= 40
-
-    c.setFont("Helvetica", 11)
-    c.drawString(50, y, f"Date: {datetime.now().strftime('%d %b %Y')}")
-    y -= 20
-    c.drawString(50, y, f"PHQ Score: {round(phq_score, 2)}")
-    y -= 20
-    c.drawString(50, y, f"Severity: {severity}")
-    y -= 20
-    c.drawString(50, y, f"Confidence: {confidence}%")
-    y -= 30
-
-    c.setFont("Helvetica-Bold", 12)
-    c.drawString(50, y, "Key Factors")
-    y -= 20
-    c.setFont("Helvetica", 11)
-    for e in explanation:
-        c.drawString(60, y, f"- {e}")
-        y -= 15
-
-    y -= 20
-    c.setFont("Helvetica-Bold", 12)
-    c.drawString(50, y, "Suggestions")
-    y -= 20
-    c.setFont("Helvetica", 11)
-    for s in suggestions:
-        c.drawString(60, y, f"- {s}")
-        y -= 15
-
-    c.showPage()
-    c.save()
-    buffer.seek(0)
-
-    return send_file(
-        buffer,
-        as_attachment=True,
-        download_name="PHQ9_Report.pdf",
-        mimetype="application/pdf"
-    )
-
-# ===============================
-# Run
-# ===============================
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

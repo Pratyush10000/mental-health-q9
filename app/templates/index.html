@@ -2,228 +2,157 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Mental Health Assessment</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <title>PHQ-9 Self-Check</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
 <body>
-<div class="container">
+<main class="container">
 
-    <h1>🧠 Mental Health Assessment</h1>
+    <h1>PHQ-9 Self-Check</h1>
     <p class="subtitle">
-        This tool estimates emotional well-being using the questionnaire.
-        <br><strong>Not a medical diagnosis.</strong>
+        Nine questions about how you've been feeling. It takes about two minutes.
+        <br><strong>This is not a diagnosis.</strong> Your answers aren't stored.
     </p>
 
-    <!-- ================= FORM ================= -->
     <form id="phqForm">
+        <p class="stem">Over the last 2 weeks, how often have you been bothered by any of the following problems?</p>
 
-        <label for="Age">Age</label>
-        <input type="number" id="Age" min="10" max="100" required>
-
-        <label for="Gender">Gender</label>
-        <select id="Gender">
-            <option value="0">Male</option>
-            <option value="1">Female</option>
-            <option value="2">Other</option>
+        {% for question in questions %}
+        {% set qid = "q" ~ loop.index0 %}
+        <label for="{{ qid }}">{{ loop.index }}. {{ question }}</label>
+        <select id="{{ qid }}" name="{{ qid }}" required>
+            <option value="" disabled selected>Choose an answer</option>
+            {% for answer in answers %}
+            <option value="{{ loop.index0 }}">{{ answer }}</option>
+            {% endfor %}
         </select>
+        {% endfor %}
 
-        <hr>
-
-        <h3>Questions</h3>
-        <div id="questions"></div>
-
-        <hr>
-
-        <label for="SleepQuality">Sleep Quality</label>
-        <select id="SleepQuality">
-            <option value="0">Good</option>
-            <option value="1">Average</option>
-            <option value="2">Poor</option>
-        </select>
-
-        <label for="StudyPressure">Study Pressure</label>
-        <select id="StudyPressure">
-            <option value="0">Low</option>
-            <option value="1">Moderate</option>
-            <option value="2">High</option>
-        </select>
-
-        <label for="FinancialPressure">Financial Pressure</label>
-        <select id="FinancialPressure">
-            <option value="0">Low</option>
-            <option value="1">Moderate</option>
-            <option value="2">High</option>
-        </select>
-
-        <button type="submit">Analyze Mental Health</button>
+        <button type="submit">See my result</button>
+        <p id="formError" class="form-error" role="alert" hidden></p>
     </form>
 
-    <!-- ================= RESULT ================= -->
-    <div id="output" class="result hidden">
+    <section id="output" class="result" aria-live="polite" hidden>
 
-        <h2>📊 Assessment Result</h2>
-
-        <p><strong>PHQ Score:</strong> <span id="score"></span></p>
-
-        <p>
-            <strong>Severity:</strong>
-            <span id="severity"></span>
-            <span id="severityIcon"></span>
-        </p>
-
-        <p><strong>Model Confidence:</strong> <span id="confidence"></span>%</p>
-
-        <!-- Confidence Bar -->
-        <div class="bar">
-            <div id="confBar" class="fill"></div>
+        <div id="safety" class="safety" hidden>
+            <h2>Please reach out today</h2>
+            <p>You said you've had thoughts that you would be better off dead or of hurting yourself. You don't have to handle this alone.</p>
+            <p>In India, call <strong>Tele-MANAS</strong> on <a href="tel:14416">14416</a> or <a href="tel:18008914416">1-800-891-4416</a>. It's free, open 24/7 and available in many languages.</p>
+            <p>If you might act on these thoughts or are in danger now, call <a href="tel:112">112</a>.</p>
+            <p class="small">Outside India? Find a helpline at <a href="https://findahelpline.com" rel="noopener">findahelpline.com</a>.</p>
         </div>
 
-        <!-- Severity Gauge -->
-        <h4>Severity Gauge</h4>
-        <div class="bar">
+        <h2>Your result</h2>
+        <p class="score"><span id="total"></span><span class="out-of"> / {{ 3 * questions|length }}</span> · <span id="severity"></span></p>
+        <div class="bar" aria-hidden="true">
             <div id="severityBar" class="fill"></div>
         </div>
-
-        <h4>🧠 Risk Summary</h4>
         <p id="summary"></p>
 
-        <h4>What influenced this result:</h4>
-        <ul id="explanation"></ul>
+        <h3>What added the most to your score</h3>
+        <ul id="symptoms"></ul>
+        <p id="noSymptoms" hidden>You didn't report any of these problems over the last 2 weeks.</p>
 
-        <h4>Supportive Suggestions</h4>
+        <h3>Things that may help</h3>
         <ul id="suggestions"></ul>
 
-        <button id="downloadBtn" type="button" disabled>
-            📄 Download Assessment Report
-        </button>
-    </div>
+        <button id="downloadBtn" type="button">Download PDF report</button>
+    </section>
 
-</div>
+    <footer class="credits">
+        <p>Need to talk to someone? In India, Tele-MANAS is free and open 24/7: <a href="tel:14416">14416</a>.</p>
+        <p>This tool is for awareness and education only. It does not diagnose depression or replace a doctor or mental health professional.</p>
+        <p>The PHQ-9 was developed by Drs. Robert L. Spitzer, Janet B. W. Williams, Kurt Kroenke and colleagues, with an educational grant from Pfizer Inc.</p>
+    </footer>
+
+</main>
 
 <script>
-const questions = [
-    "Little interest or pleasure in doing things",
-    "Feeling down, depressed, or hopeless",
-    "Trouble falling or staying asleep, or sleeping too much",
-    "Feeling tired or having little energy",
-    "Poor appetite or overeating",
-    "Feeling bad about yourself—or that you are a failure or have let yourself or your family down",
-    "Trouble concentrating on things, such as reading the newspaper or watching television",
-    "Moving or speaking so slowly that other people could have noticed? Or the opposite—being so fidgety or restless that you have been moving around a lot more than usual",
-    "Thoughts that you would be better off dead or of hurting yourself in some way"
-];
+const QUESTION_COUNT = {{ questions|length }};
+const form = document.getElementById("phqForm");
+const output = document.getElementById("output");
+const formError = document.getElementById("formError");
+let lastAnswers = null;
 
-// Render  questions
-document.getElementById("questions").innerHTML = questions.map((q, i) => `
-    <label>${q}</label>
-    <select id="q${i}">
-        <option value="0">Not at all</option>
-        <option value="1">Several days</option>
-        <option value="2">More than half the days</option>
-        <option value="3">Nearly every day</option>
-    </select>
-`).join("");
+function readAnswers() {
+    return Array.from({ length: QUESTION_COUNT }, (_, i) => Number(document.getElementById(`q${i}`).value));
+}
 
-let lastPayload = null;
+function fillList(id, items) {
+    const list = document.getElementById(id);
+    list.replaceChildren(...items.map((text) => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        return item;
+    }));
+}
 
-document.getElementById("phqForm").onsubmit = async function(e) {
-    e.preventDefault();
+function showError(message) {
+    formError.textContent = message;
+    formError.hidden = false;
+}
 
-    const payload = {
-        "Age": Number(document.getElementById("Age").value),
-        "Gender": Number(document.getElementById("Gender").value),
-        "Sleep Quality": Number(document.getElementById("SleepQuality").value),
-        "Study Pressure": Number(document.getElementById("StudyPressure").value),
-        "Financial Pressure": Number(document.getElementById("FinancialPressure").value)
-    };
-
-    questions.forEach((q, i) => {
-        payload[q] = Number(document.getElementById(`q${i}`).value);
-    });
-
-    lastPayload = payload;
-
-    const res = await fetch("/predict", {
+async function postAnswers(path, answers) {
+    return fetch(path, {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(payload)
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers }),
     });
+}
 
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    formError.hidden = true;
+    const answers = readAnswers();
+
+    let res;
+    try {
+        res = await postAnswers("/assess", answers);
+    } catch {
+        showError("Couldn't reach the server. Please try again.");
+        return;
+    }
     const out = await res.json();
+    if (!res.ok) {
+        showError(out.error || "Something went wrong. Please try again.");
+        return;
+    }
 
-    document.getElementById("output").classList.remove("hidden");
-    document.getElementById("downloadBtn").disabled = false;
+    lastAnswers = answers;
+    document.getElementById("safety").hidden = !out.safety_concern;
+    document.getElementById("total").textContent = out.total;
+    document.getElementById("severity").textContent = out.severity;
+    document.getElementById("summary").textContent = out.summary;
 
-    document.getElementById("score").innerText = out.phq_score;
-    document.getElementById("severity").innerText = out.severity;
-    document.getElementById("confidence").innerText = out.confidence;
-    document.getElementById("summary").innerText = out.summary;
+    const bar = document.getElementById("severityBar");
+    bar.className = "fill " + out.severity.toLowerCase().replace(/ /g, "-");
+    bar.style.width = `${(out.total / out.max_total) * 100}%`;
 
-    // Severity icon
-    const iconMap = {
-        "Minimal": "🙂",
-        "Mild": "😐",
-        "Moderate": "😟",
-        "Moderately Severe": "😣",
-        "Severe": "🚨"
-    };
-    document.getElementById("severityIcon").innerText = iconMap[out.severity] || "";
+    fillList("symptoms", out.symptoms);
+    document.getElementById("noSymptoms").hidden = out.symptoms.length > 0;
+    fillList("suggestions", out.suggestions);
 
-    // Confidence bar
-    const confBar = document.getElementById("confBar");
-    confBar.className = "fill";
-    confBar.style.width = "0%";
+    output.hidden = false;
+    const first = out.safety_concern ? document.getElementById("safety") : output;
+    first.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
-    setTimeout(() => {
-        confBar.style.width = out.confidence + "%";
-        if (out.confidence >= 80) confBar.classList.add("conf-high");
-        else if (out.confidence >= 65) confBar.classList.add("conf-medium");
-        else confBar.classList.add("conf-low");
-    }, 100);
-
-    // Severity gauge
-    const severityBar = document.getElementById("severityBar");
-    const percent = Math.min((out.phq_score / 27) * 100, 100);
-    severityBar.className = "fill";
-    severityBar.style.width = "0%";
-
-    setTimeout(() => {
-        severityBar.style.width = percent + "%";
-        severityBar.classList.add(out.severity.toLowerCase().replace(" ", "-"));
-    }, 150);
-
-    // Explanation
-    const explanation = document.getElementById("explanation");
-    explanation.innerHTML = "";
-    out.explanation.forEach(e => explanation.innerHTML += `<li>${e}</li>`);
-
-    // Suggestions
-    const suggestions = document.getElementById("suggestions");
-    suggestions.innerHTML = "";
-    out.suggestions.forEach(s => suggestions.innerHTML += `<li>${s}</li>`);
-};
-
-// Download PDF
-document.getElementById("downloadBtn").onclick = async function () {
-    if (!lastPayload) return;
-
-    const res = await fetch("/download-report", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(lastPayload)
-    });
-
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "PHQ9_Assessment_Report.pdf";
-    a.click();
-};
+document.getElementById("downloadBtn").addEventListener("click", async () => {
+    if (!lastAnswers) return;
+    const res = await postAnswers("/report", lastAnswers);
+    if (!res.ok) return;
+    const url = URL.createObjectURL(await res.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "PHQ9_Self_Check.pdf";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+});
 </script>
 
 </body>
